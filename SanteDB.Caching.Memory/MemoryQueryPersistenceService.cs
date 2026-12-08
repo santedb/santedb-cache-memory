@@ -47,6 +47,8 @@ namespace SanteDB.Caching.Memory
         /// <inheritdoc/>
         public string CacheName => "Query";
 
+        // True if trimming
+        private bool m_isTrimming = false;
 
         /// <summary>
         /// Memory based query information - metadata about the query stored in the cache
@@ -133,6 +135,8 @@ namespace SanteDB.Caching.Memory
                 SlidingExpiration = new TimeSpan(TimeSpan.TicksPerSecond * this.m_configuration.MaxQueryAge),
                 RemovedCallback = (o) =>
                 {
+                    if (this.m_isTrimming) return;
+
                     if (o.RemovedReason == CacheEntryRemovedReason.Evicted && o.CacheItem.Value is MemoryQueryInfo mq &&
                             DateTime.Now.Subtract(mq.LastReadTime).TotalSeconds < this.m_configuration.MaxQueryAge)
                     {
@@ -261,7 +265,9 @@ namespace SanteDB.Caching.Memory
         /// <inheritdoc/>
         public void Trim()
         {
+            this.m_isTrimming = true;
             this.m_cache.Trim(50);
+            this.m_isTrimming = false;
         }
 
         /// <inheritdoc/>

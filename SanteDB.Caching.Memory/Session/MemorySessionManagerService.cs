@@ -36,6 +36,7 @@ using System.Security;
 using System.Security.Claims;
 using System.Security.Principal;
 using System.Text;
+using static SanteDB.Caching.Memory.MemoryQueryPersistenceService;
 
 namespace SanteDB.Caching.Memory.Session
 {
@@ -57,6 +58,7 @@ namespace SanteDB.Caching.Memory.Session
         private readonly IPolicyEnforcementService m_pepService;
         private readonly IPolicyInformationService m_pipService;
         private readonly IIdentityProviderService m_identityProvider;
+        private readonly CacheEntryRemovedCallback m_cacheCallback;
 
         /// <summary>
         /// In-Memory Session Management
@@ -84,6 +86,19 @@ namespace SanteDB.Caching.Memory.Session
             this.m_pepService = pepService;
             this.m_pipService = pipService;
             this.m_identityProvider = identityProviderService;
+
+            this.m_cacheCallback = (o) =>
+                {
+                    if (o.RemovedReason == CacheEntryRemovedReason.Evicted && o.CacheItem.Value is MemorySession ms &&
+                            ms.NotAfter > DateTimeOffset.Now)
+                    {
+                        this.m_session.Set(o.CacheItem, new CacheItemPolicy()
+                        {
+                            AbsoluteExpiration = ms.NotAfter,
+                            RemovedCallback = this.m_cacheCallback
+                        });
+                    }
+                };
         }
 
         /// <inheritdoc/>
@@ -201,7 +216,11 @@ namespace SanteDB.Caching.Memory.Session
                 }
 
                 var session = new MemorySession(decodedSessionToken, DateTimeOffset.Now, tokenPrincipal.ExpiresAt, tokenPrincipal.RefreshToken != null ? Encoding.UTF8.GetBytes(tokenPrincipal.RefreshToken) : null, claims.ToArray(), principal);
-                this.m_session.Add(session.Id.HexEncode(), session, tokenPrincipal.ExpiresAt.ToLocalTime());
+                this.m_session.Add(session.Id.HexEncode(), session, new CacheItemPolicy()
+                {
+                    AbsoluteExpiration = tokenPrincipal.ExpiresAt,
+                    RemovedCallback = this.m_cacheCallback
+                });
                 if (session.RefreshToken != null)
                 {
                     this.m_session.Add(session.RefreshTokenString, session.Id.HexEncode(), tokenPrincipal.ExpiresAt);
